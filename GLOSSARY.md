@@ -9,8 +9,8 @@ An item name in square brackets, such as `[Murloc Scale Belt]`, in a bridged cha
 _Avoid_: item tag, bracket
 
 **Game version**:
-Which WoW release an item belongs to (retail, WoW Forever, Classic, TBC, ...). It decides which Wowhead section the item is looked up in.
-_Avoid_: flavor, realm type, Wowhead version
+Which WoW release a bot instance serves (retail, WoW Forever, Classic, TBC, ...). Set once per deployment, it decides which Wowhead section every item is looked up in.
+_Avoid_: flavor, realm type
 
 **Tooltip**:
 An item's in-game details panel: its name, stats, effects, flavor text and sell price.
@@ -21,5 +21,5 @@ A picture of a Tooltip drawn to look like the in-game panel and posted in Discor
 _Avoid_: tooltip render, screenshot
 
 **Text embed**:
-An item's Tooltip posted as plain Discord text instead of a Tooltip image; what an item gets when its image can't be drawn.
+An item's Tooltip shown as text in the description of a Discord embed, with its icon as the thumbnail; what an item gets when its Tooltip image can't be drawn.
 _Avoid_: fallback embed, plain embed
