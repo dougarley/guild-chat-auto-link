@@ -5,6 +5,7 @@ Test:  python bot.py --test "Chris: [Murloc Scale Belt]"   (no Discord needed; a
 """
 
 import asyncio
+import glob
 import html
 import io
 import json
@@ -47,7 +48,10 @@ QUESTIONMARK_ICON = "inv_misc_questionmark"  # drawn when an item's own icon can
 ALT_TEXT_LIMIT = 1024  # Discord's max attachment description
 
 # ---- Tooltip image ----------------------------------------------------------
-FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Marcellus-Regular.ttf")
+FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+# A font dropped in fonts/local/ (gitignored, e.g. a licensed Friz Quadrata) wins over bundled Marcellus.
+FONT_FILE = next(iter(sorted(glob.glob(os.path.join(FONTS_DIR, "local", "*.[ot]tf")))),
+                 os.path.join(FONTS_DIR, "Marcellus-Regular.ttf"))
 RENDER_TIMEOUT = 2  # seconds
 MAX_IMAGE_HEIGHT = 1600
 SCALE = 2  # drawn at 2x so Discord's downscale stays crisp; sizes below are 1x * SCALE
