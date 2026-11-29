@@ -2,8 +2,10 @@
 
 A small Discord bot for guilds that bridge World of Warcraft guild chat into
 Discord. Item links arrive in Discord as plain `[Item Name]` text; this bot
-looks each one up on Wowhead and posts an embed with the icon, quality colour,
-tooltip stats and a link to the item page.
+looks each one up on Wowhead and posts an embed with the item's quality colour,
+a link to the item page, and a picture of its tooltip drawn to look like the
+in-game one. If the picture can't be drawn, the embed shows the tooltip as text
+with the icon instead.
 
 ```
 Chris: [Murloc Scale Belt]
@@ -75,8 +77,8 @@ docker compose up -d --build
 
 ### Portainer / TrueNAS (no build step)
 
-Copy `bot.py` and `requirements.txt` to a folder on the server, then add a
-stack:
+Copy `bot.py`, `requirements.txt`, `fonts/`, `test_tooltip.py` and
+`fixtures/` to a folder on the server, then add a stack:
 
 ```yaml
 services:
@@ -102,11 +104,26 @@ channel, where the bot replies directly.
 Changing a setting means updating the stack; restarting the container only
 reloads `bot.py`.
 
+#### Updating the bot
+
+1. Copy `bot.py`, `requirements.txt`, `fonts/`, `test_tooltip.py` and
+   `fixtures/` to `/mnt/user/appdata/guild-chat-auto-link/`.
+2. Restart `guild-chat-auto-link-wow-guild` and
+   `guild-chat-auto-link-wow-forever`.
+3. Check the tooltip renderer in each container:
+   `docker exec <container> python test_tooltip.py`.
+
+Keep the check out of the start command: if the renderer breaks, the bot
+still runs and posts text tooltips.
+
 ## Test without Discord
 
 ```sh
-uv run --with aiohttp bot.py --test "Chris: [Murloc Scale Belt] [lol]"
+uv run --with aiohttp --with pillow bot.py --test "[Boots of Valor]"
 ```
+
+This prints each item and saves its tooltip picture as `<item name>.png` in
+the current folder. `python test_tooltip.py` runs the offline renderer checks.
 
 ## Notes
 
