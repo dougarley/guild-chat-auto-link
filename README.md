@@ -116,6 +116,14 @@ reloads `bot.py`.
 Keep the check out of the start command: if drawing breaks, the bot
 still runs and posts Text embeds.
 
+### Tooltip font
+
+Tooltip images use the bundled Marcellus font. To use WoW's own font,
+Friz Quadrata, put a licensed copy (`.otf` or `.ttf`) in `fonts/local/` next
+to `bot.py` and restart. That folder is gitignored because the font can't be
+redistributed. Pick the regular cut with lining figures: an "OS" (old-style
+figures) file makes numbers like `+9` and `20` sit unevenly.
+
 ## Test without Discord
 
 ```sh
