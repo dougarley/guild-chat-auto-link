@@ -1,7 +1,7 @@
 """Discord bot: turns [Item Name] in bridged WoW guild chat into Wowhead item embeds.
 
 Run:   DISCORD_TOKEN=... python bot.py
-Test:  python bot.py --test "Chris: [Murloc Scale Belt]"   (no Discord needed; also saves Tooltip PNGs)
+Test:  python bot.py --test "Chris: [Murloc Scale Belt]"   (no Discord needed; also saves each Tooltip image)
 """
 
 import asyncio
@@ -50,9 +50,9 @@ ALT_TEXT_LIMIT = 1024  # Discord's max attachment description
 FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Marcellus-Regular.ttf")
 RENDER_TIMEOUT = 2  # seconds
 MAX_IMAGE_HEIGHT = 1600
-S = 2  # drawn at 2x so Discord's downscale stays crisp; sizes below are 1x * S
-BODY_PX, TITLE_PX, PAD, TEXT_W, MIN_TEXT_W = 14 * S, 17 * S, 9 * S, 300 * S, 180 * S
-ICON_PX, ICON_GAP, INDENT = 44 * S, 4 * S, 12 * S
+SCALE = 2  # drawn at 2x so Discord's downscale stays crisp; sizes below are 1x * SCALE
+BODY_PX, TITLE_PX, PAD, TEXT_W, MIN_TEXT_W = 14 * SCALE, 17 * SCALE, 9 * SCALE, 300 * SCALE, 180 * SCALE
+ICON_PX, ICON_GAP, INDENT = 44 * SCALE, 4 * SCALE, 12 * SCALE
 IMAGE_W = ICON_PX + ICON_GAP + TEXT_W + 2 * PAD  # 732
 CANVAS_BG, BOX_BG, BORDER, HAIRLINE = (49, 51, 56), (8, 13, 33), (60, 66, 84), (150, 150, 160)
 
@@ -65,6 +65,8 @@ TEXT_COLORS = {f"q{q}": f"#{c:06X}" for q, c in QUALITY_COLORS.items()} | {
     "c11": "#FF7C0A", "c12": "#A330C9", "c13": "#33937F",
 }
 SKIPPED_CLASSES = {"whtt-droppedby", "whtt-dropchance"}  # Wowhead site extras, not in-game text
+LINE_TAGS = ("table", "tr", "div")  # opening or closing one starts a new line
+EMPTY_TAGS = ("br", "img", "input")  # no content, so nothing to push onto the colour stack
 
 
 class TooltipLines(HTMLParser):
@@ -77,7 +79,7 @@ class TooltipLines(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.lines: list[dict] = []
         self.colors = [WHITE]
-        self.open: list[tuple[str, bool, bool, bool]] = []  # (tag, pushed a colour, skipped, indented)
+        self.open_tags: list[tuple[str, bool, bool, bool]] = []  # (tag, pushed a colour, skipped, indented)
         self.skip = self.indent = 0
         self.side = "left"
         self._new_line()
@@ -99,11 +101,11 @@ class TooltipLines(HTMLParser):
                 self.lines[-1]["gap"] = True
             self._new_line()
             return
-        if tag in ("table", "tr", "div"):
+        if tag in LINE_TAGS:
             self._new_line()
         if tag == "th":
             self.side = "right"
-        if tag in ("img", "input"):
+        if tag in EMPTY_TAGS:  # br was handled above
             return
         a = dict(attrs)
         classes = (a.get("class") or "").split()
@@ -111,7 +113,7 @@ class TooltipLines(HTMLParser):
         inline = re.search(r"color:\s*(#[0-9a-fA-F]{6})", a.get("style") or "")
         color = inline.group(1) if inline else color
         skip, indent = bool(SKIPPED_CLASSES.intersection(classes)), "indent" in classes
-        self.open.append((tag, color is not None, skip, indent))
+        self.open_tags.append((tag, color is not None, skip, indent))
         if color:
             self.colors.append(color)
         self.skip += skip
@@ -119,17 +121,17 @@ class TooltipLines(HTMLParser):
         self.lines[-1]["indent"] |= indent
 
     def handle_endtag(self, tag):
-        if tag in ("br", "img", "input"):  # `<br />` arrives as start + end; it must not pop a colour
+        if tag in EMPTY_TAGS:  # `<br />` arrives as start + end; it must not pop a colour
             return
-        while self.open:
-            t, pushed, skip, indent = self.open.pop()
+        while self.open_tags:
+            t, pushed, skip, indent = self.open_tags.pop()
             if pushed:
                 self.colors.pop()
             self.skip -= skip
             self.indent -= indent
             if t == tag:
                 break
-        if tag in ("table", "tr", "div"):
+        if tag in LINE_TAGS:
             self._new_line()
 
     def handle_data(self, data):
@@ -183,8 +185,8 @@ def wrap(segs: list[tuple[str, str]], font, max_w: float) -> list[list[tuple[str
     return out
 
 
-def render_tooltip(tooltip_html: str, icon: bytes | None = None) -> bytes:
-    """Draw the Tooltip image (look A) as PNG bytes. Raises ValueError when it can't be drawn."""
+def draw_tooltip_image(tooltip_html: str, icon: bytes | None = None) -> bytes:
+    """Draw the Tooltip image as PNG bytes. Raises ValueError when it can't be drawn."""
     lines = parse_tooltip(tooltip_html or "")
     if not lines:
         raise ValueError("no tooltip HTML")
@@ -221,11 +223,11 @@ def render_tooltip(tooltip_html: str, icon: bytes | None = None) -> bytes:
     img = Image.new("RGB", (IMAGE_W, height), CANVAS_BG)
     draw = ImageDraw.Draw(img)
     ox = ICON_PX + ICON_GAP
-    draw.rounded_rectangle([ox, 0, ox + box_w - 1, box_h - 1], radius=4 * S, fill=BOX_BG, outline=BORDER, width=S)
-    draw.rounded_rectangle([ox + S, S, ox + box_w - 1 - S, box_h - 1 - S], radius=3 * S, outline=HAIRLINE, width=1)
+    draw.rounded_rectangle([ox, 0, ox + box_w - 1, box_h - 1], radius=4 * SCALE, fill=BOX_BG, outline=BORDER, width=SCALE)
+    draw.rounded_rectangle([ox + SCALE, SCALE, ox + box_w - 1 - SCALE, box_h - 1 - SCALE], radius=3 * SCALE, outline=HAIRLINE, width=1)
     if icon:
         img.paste(Image.open(io.BytesIO(icon)).convert("RGB").resize((ICON_PX, ICON_PX), Image.LANCZOS), (0, 0))
-        draw.rectangle([0, 0, ICON_PX - 1, ICON_PX - 1], outline=HAIRLINE, width=S)
+        draw.rectangle([0, 0, ICON_PX - 1, ICON_PX - 1], outline=HAIRLINE, width=SCALE)
     for row in rows:
         ry, segs, font, x, right, stroke = row
         x = ox + PAD + (text_w - row_w(row) if right else x)
@@ -242,7 +244,7 @@ async def tooltip_image(tooltip_html: str | None, icon: bytes | None) -> tuple[b
     if not tooltip_html:
         return None, "no tooltip HTML"
     try:
-        png = await asyncio.wait_for(asyncio.to_thread(render_tooltip, tooltip_html, icon), RENDER_TIMEOUT)
+        png = await asyncio.wait_for(asyncio.to_thread(draw_tooltip_image, tooltip_html, icon), RENDER_TIMEOUT)
         return png, ""
     except TimeoutError:
         return None, f"render took over {RENDER_TIMEOUT}s"

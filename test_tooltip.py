@@ -76,7 +76,7 @@ def check_render():
     Image.new("RGB", (56, 56), (200, 120, 40)).save(buf, "JPEG")
     for name in FIXTURES:
         for icon in (buf.getvalue(), None):
-            img = Image.open(io.BytesIO(bot.render_tooltip(tooltip(name), icon)))
+            img = Image.open(io.BytesIO(bot.draw_tooltip_image(tooltip(name), icon)))
             assert img.width == bot.IMAGE_W == 732, (name, img.size)
             assert img.height <= bot.MAX_IMAGE_HEIGHT, (name, img.size)
 

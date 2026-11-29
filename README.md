@@ -3,8 +3,8 @@
 A small Discord bot for guilds that bridge World of Warcraft guild chat into
 Discord. Item links arrive in Discord as plain `[Item Name]` text; this bot
 looks each one up on Wowhead and posts an embed with the item's quality colour,
-a link to the item page, and a picture of its tooltip drawn to look like the
-in-game one. If the picture can't be drawn, the embed shows the tooltip as text
+a link to the item page, and a Tooltip image: its tooltip drawn to look like the
+in-game one. If the image can't be drawn, it gets a Text embed: the tooltip as text
 with the icon instead.
 
 ```
@@ -110,11 +110,11 @@ reloads `bot.py`.
    `fixtures/` to `/mnt/user/appdata/guild-chat-auto-link/`.
 2. Restart `guild-chat-auto-link-wow-guild` and
    `guild-chat-auto-link-wow-forever`.
-3. Check the tooltip renderer in each container:
+3. Check the Tooltip image drawing in each container:
    `docker exec <container> python test_tooltip.py`.
 
-Keep the check out of the start command: if the renderer breaks, the bot
-still runs and posts text tooltips.
+Keep the check out of the start command: if drawing breaks, the bot
+still runs and posts Text embeds.
 
 ## Test without Discord
 
@@ -122,8 +122,8 @@ still runs and posts text tooltips.
 uv run --with aiohttp --with pillow bot.py --test "[Boots of Valor]"
 ```
 
-This prints each item and saves its tooltip picture as `<item name>.png` in
-the current folder. `python test_tooltip.py` runs the offline renderer checks.
+This prints each item and saves its Tooltip image as `<item name>.png` in
+the current folder. `python test_tooltip.py` runs the offline Tooltip image checks.
 
 ## Notes
 
