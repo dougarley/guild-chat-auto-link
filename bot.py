@@ -197,21 +197,21 @@ def draw_tooltip_image(tooltip_html: str, icon: bytes | None = None) -> bytes:
     body, title = ImageFont.truetype(FONT_FILE, BODY_PX), ImageFont.truetype(FONT_FILE, TITLE_PX)
     body_lh, title_lh = int(BODY_PX * 1.3), int(TITLE_PX * 1.3)
 
-    rows = []  # (y, segs, font, x, right-aligned, stroke)
+    rows = []  # (y, segs, font, x, right-aligned)
     y = 0
     for segs in wrap(lines[0]["left"], title, TEXT_W):
-        rows.append((y, segs, title, 0, False, 1))  # stroke = fake bold title
+        rows.append((y, segs, title, 0, False))
         y += title_lh
     for line in lines[1:]:
         x = INDENT if line["indent"] else 0
         if line["gap"]:
             y += body_lh // 2
         elif line["right"]:
-            rows += [(y, line["left"], body, x, False, 0), (y, line["right"], body, 0, True, 0)]
+            rows += [(y, line["left"], body, x, False), (y, line["right"], body, 0, True)]
             y += body_lh
         else:
             for segs in wrap(line["left"], body, TEXT_W - x):
-                rows.append((y, segs, body, x, False, 0))
+                rows.append((y, segs, body, x, False))
                 y += body_lh
 
     def row_w(row):
@@ -227,16 +227,16 @@ def draw_tooltip_image(tooltip_html: str, icon: bytes | None = None) -> bytes:
     img = Image.new("RGB", (IMAGE_W, height), CANVAS_BG)
     draw = ImageDraw.Draw(img)
     ox = ICON_PX + ICON_GAP
-    draw.rounded_rectangle([ox, 0, ox + box_w - 1, box_h - 1], radius=4 * SCALE, fill=BOX_BG, outline=BORDER, width=SCALE)
-    draw.rounded_rectangle([ox + SCALE, SCALE, ox + box_w - 1 - SCALE, box_h - 1 - SCALE], radius=3 * SCALE, outline=HAIRLINE, width=1)
+    draw.rounded_rectangle([ox, 0, ox + box_w - 1, box_h - 1], radius=8 * SCALE, fill=BOX_BG, outline=BORDER, width=SCALE)
+    draw.rounded_rectangle([ox + SCALE, SCALE, ox + box_w - 1 - SCALE, box_h - 1 - SCALE], radius=7 * SCALE, outline=HAIRLINE, width=1)
     if icon:
         img.paste(Image.open(io.BytesIO(icon)).convert("RGB").resize((ICON_PX, ICON_PX), Image.LANCZOS), (0, 0))
         draw.rectangle([0, 0, ICON_PX - 1, ICON_PX - 1], outline=HAIRLINE, width=SCALE)
     for row in rows:
-        ry, segs, font, x, right, stroke = row
+        ry, segs, font, x, right = row
         x = ox + PAD + (text_w - row_w(row) if right else x)
         for text, color in segs:
-            draw.text((x, PAD + ry), text, font=font, fill=color, stroke_width=stroke, stroke_fill=color)
+            draw.text((x, PAD + ry), text, font=font, fill=color)
             x += font.getlength(text)
     buf = io.BytesIO()
     img.save(buf, "PNG")
