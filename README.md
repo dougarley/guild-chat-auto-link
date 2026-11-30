@@ -28,6 +28,32 @@ Chris: [Murloc Scale Belt]
 
 Built for WoW Forever; set `WOWHEAD_VERSION` for other game versions.
 
+## Changes in this fork
+
+This is a fork of [catagris/guild-chat-auto-link](https://github.com/catagris/guild-chat-auto-link).
+Upstream posts a Text embed for every item. This fork adds:
+
+- **Tooltip images.** Discord embeds can't colour individual lines or change
+  fonts, so a text embed never looks like the in-game tooltip. Each item's
+  tooltip is now drawn as a PNG with Pillow (navy box, quality-coloured name,
+  green effects, gold flavour text) and attached to its embed, on all three
+  output paths (reply, `WEBHOOK_URL`, `OUTPUT_CHANNEL_ID`). Why an image rather
+  than other options: [ADR 0001](docs/adr/0001-tooltip-as-image.md).
+- **Text embed fallback.** If an image can't be drawn (missing font, odd
+  tooltip HTML, a render taking over 2 s), that item gets upstream's Text embed;
+  the bot never fails to answer because of drawing.
+- **Fonts.** WoW's tooltip font, Friz Quadrata, is commercial and can't be
+  shipped here, so the free look-alike Marcellus is bundled (`fonts/`, OFL). A
+  licensed Friz Quadrata dropped in the gitignored `fonts/local/` is used
+  instead. See [Tooltip font](#tooltip-font).
+- **Checks.** `test_tooltip.py` renders saved Wowhead tooltips from
+  `fixtures/` offline, and the Docker build runs it so a broken renderer fails
+  the build instead of the bot. `--test` also saves the PNGs.
+- **Cache.** `item_cache.json` entries now keep the raw tooltip HTML the
+  renderer needs. Old entries fetch it once; upstream code ignores the field.
+- **Project docs.** `GLOSSARY.md` (shared vocabulary such as Tooltip image and
+  Text embed) and `docs/agents/` (issue tracker and triage labels for this fork).
+
 ## 1. Create the Discord bot
 
 1. https://discord.com/developers/applications -> **New Application** -> **Bot**.
