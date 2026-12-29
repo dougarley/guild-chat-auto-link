@@ -1,11 +1,12 @@
 # Guild Chat Auto Link
 
 A small Discord bot for guilds that bridge World of Warcraft guild chat into
-Discord. Item links arrive in Discord as plain `[Item Name]` text; this bot
-looks each one up on Wowhead and posts an embed with the item's quality colour,
-a link to the item page, and a Tooltip image: its tooltip drawn to look like the
-in-game one. If the image can't be drawn, it gets a Text embed: the tooltip as text
-with the icon instead.
+Discord. Item, quest and achievement links arrive in Discord as plain `[Name]`
+text; this bot looks each one up on Wowhead and posts an embed with a link to its
+Wowhead page and a Tooltip image: its tooltip drawn to look like the in-game one.
+Items are coloured by quality, quests and achievements gold. If the image
+can't be drawn, it gets a Text embed: the tooltip as text with the icon
+instead (quests have no icon).
 
 ```
 Chris: [Murloc Scale Belt]
@@ -22,8 +23,10 @@ Chris: [Murloc Scale Belt]
   Sell Price: 2s 60c
 ```
 
-- Only exact item-name matches get a response, so `[lol]` is ignored.
-- Up to 5 items per message, combined into one post.
+- Only exact name matches get a response, so `[lol]` is ignored. When a name
+  fits several things, an item wins over an achievement, and an achievement over
+  a quest ([ADR 0002](docs/adr/0002-resolve-links-by-name-with-kind-priority.md)).
+- Up to 5 links per message, combined into one post.
 - Lookups are cached on disk.
 
 Built for WoW Forever; set `WOWHEAD_VERSION` for other game versions.
@@ -49,6 +52,9 @@ Upstream posts a Text embed for every item. This fork adds:
 - **Checks.** `test_tooltip.py` renders saved Wowhead tooltips from
   `fixtures/` offline, and the Docker build runs it so a broken renderer fails
   the build instead of the bot. `--test` also saves the PNGs.
+- **Quests and achievements.** Upstream only links items. Quests are drawn
+  without an icon, like in game; achievement criteria are drawn in two columns.
+  WoW Forever's Legacy-point goals are achievements, so they work too.
 - **Cache.** `item_cache.json` entries now keep the raw tooltip HTML the
   renderer needs. Old entries fetch it once; upstream code ignores the field.
 - **Project docs.** `GLOSSARY.md` (shared vocabulary such as Tooltip image and
@@ -74,7 +80,7 @@ Upstream posts a Text embed for every item. This fork adds:
 | `WOWHEAD_VERSION` | no | Wowhead section: `forever` (default), `classic`, `tbc`, ... Empty = retail. |
 | `WEBHOOK_URL` | no | Post through this webhook instead of replying. |
 | `OUTPUT_CHANNEL_ID` | no | Post in this other channel instead, with a link back to the message. |
-| `MAX_ITEMS_PER_MESSAGE` | no | Default 5. |
+| `MAX_ITEMS_PER_MESSAGE` | no | Default 5. Counts links of every kind. |
 
 ### Battle.net-linked channels
 
@@ -156,12 +162,12 @@ figures) file makes numbers like `+9` and `20` sit unevenly.
 uv run --with aiohttp --with pillow bot.py --test "[Boots of Valor]"
 ```
 
-This prints each item and saves its Tooltip image as `<item name>.png` in
+This prints each Link and saves its Tooltip image as `<name>.png` in
 the current folder. `python test_tooltip.py` runs the offline Tooltip image checks.
 
 ## Notes
 
-Item data comes from Wowhead's search-suggestion and tooltip endpoints, which
+Data comes from Wowhead's search-suggestion and tooltip endpoints, which
 are not an official API and may change.
 
 ## License

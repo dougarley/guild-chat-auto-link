@@ -33,8 +33,8 @@ MISS_TTL = 6 * 3600  # re-check unknown names after this long (new items get add
 
 PREFIX = f"/{WOWHEAD_VERSION}" if WOWHEAD_VERSION else ""
 SEARCH_URL = f"https://www.wowhead.com{PREFIX}/search/suggestions-template?q={{q}}"
-TOOLTIP_URL = f"https://nether.wowhead.com{PREFIX}/tooltip/item/{{id}}"
-ITEM_URL = f"https://www.wowhead.com{PREFIX}/item={{id}}"
+TOOLTIP_URL = f"https://nether.wowhead.com{PREFIX}/tooltip/{{kind}}/{{id}}"
+PAGE_URL = f"https://www.wowhead.com{PREFIX}/{{kind}}={{id}}"
 ICON_URL = "https://wow.zamimg.com/images/wow/icons/large/{icon}.jpg"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; guild-chat-auto-link)"}
 
@@ -43,8 +43,10 @@ QUALITY_COLORS = {
     0: 0x9D9D9D, 1: 0xFFFFFF, 2: 0x1EFF00, 3: 0x0070DD,
     4: 0xA335EE, 5: 0xFF8000, 6: 0xE6CC80, 7: 0x00CCFF,
 }
-ITEM_TYPE = 3  # Wowhead's type id for items
-QUESTIONMARK_ICON = "inv_misc_questionmark"  # drawn when an item's own icon can't be downloaded
+# Wowhead search type id per Kind, in priority order when one name fits several (ADR 0002).
+KIND_TYPES = {"item": 3, "achievement": 10, "quest": 5}
+TITLE_GOLD = 0xFFD100  # embed colour for Kinds without a quality
+QUESTIONMARK_ICON = "inv_misc_questionmark"  # drawn when a Link's own icon can't be downloaded
 ALT_TEXT_LIMIT = 1024  # Discord's max attachment description
 
 # ---- Tooltip image ----------------------------------------------------------
@@ -56,7 +58,7 @@ RENDER_TIMEOUT = 2  # seconds
 MAX_IMAGE_HEIGHT = 1600
 SCALE = 2  # drawn at 2x so Discord's downscale stays crisp; sizes below are 1x * SCALE
 BODY_PX, TITLE_PX, PAD, TEXT_W, MIN_TEXT_W = 14 * SCALE, 17 * SCALE, 9 * SCALE, 300 * SCALE, 180 * SCALE
-ICON_PX, ICON_GAP, INDENT = 44 * SCALE, 4 * SCALE, 12 * SCALE
+ICON_PX, ICON_GAP, INDENT, COLUMN_GAP = 44 * SCALE, 4 * SCALE, 12 * SCALE, 16 * SCALE
 IMAGE_W = ICON_PX + ICON_GAP + TEXT_W + 2 * PAD  # 732
 CANVAS_BG, BOX_BG, BORDER, HAIRLINE = (49, 51, 56), (8, 13, 33), (60, 66, 84), (150, 150, 160)
 
@@ -77,6 +79,8 @@ class TooltipLines(HTMLParser):
     """Tooltip HTML -> lines of {"left": [(text, color)], "right": [...], "indent": bool, "gap": bool}.
 
     "right" holds a two-column row's <th> side; a "gap" line is a <br><br> half-line spacer.
+    A left-aligned <th> (an achievement's criteria) is a second column: its <br> lines pair with the
+    <td>'s lines, marked "columns": True.
     """
 
     def __init__(self):
@@ -86,6 +90,8 @@ class TooltipLines(HTMLParser):
         self.open_tags: list[tuple[str, bool, bool, bool]] = []  # (tag, pushed a colour, skipped, indented)
         self.skip = self.indent = 0
         self.side = "left"
+        self.td_start = 0  # line the current <td> began on
+        self.col_row: int | None = None  # line a second-column <th> is writing to
         self._new_line()
 
     def _blank(self) -> bool:
@@ -100,6 +106,12 @@ class TooltipLines(HTMLParser):
         self.side = "left"
 
     def handle_starttag(self, tag, attrs):
+        if tag == "br" and self.col_row is not None:
+            if self.lines[self.col_row]["right"]:
+                self.col_row += 1
+                if self.col_row == len(self.lines):
+                    self.lines.append({"left": [], "right": [], "indent": False, "gap": False})
+            return
         if tag == "br":
             if self._blank():
                 self.lines[-1]["gap"] = True
@@ -107,8 +119,12 @@ class TooltipLines(HTMLParser):
             return
         if tag in LINE_TAGS:
             self._new_line()
+        if tag == "td":
+            self.td_start = len(self.lines) - 1
         if tag == "th":
             self.side = "right"
+            if "text-align: left" in (dict(attrs).get("style") or ""):
+                self.col_row = self.td_start
         if tag in EMPTY_TAGS:  # br was handled above
             return
         a = dict(attrs)
@@ -135,11 +151,18 @@ class TooltipLines(HTMLParser):
             self.indent -= indent
             if t == tag:
                 break
+        if tag == "th":
+            self.col_row = None
         if tag in LINE_TAGS:
             self._new_line()
 
     def handle_data(self, data):
-        segs = self.lines[-1][self.side]
+        if self.col_row is not None:
+            line = self.lines[self.col_row]
+            line["columns"] = True
+            segs = line["right"]
+        else:
+            segs = self.lines[-1][self.side]
         text = re.sub(r"\s+", " ", data)
         if not self.skip and (text.strip() or segs):
             segs.append((text, self.colors[-1]))
@@ -156,6 +179,10 @@ def parse_tooltip(tooltip_html: str) -> list[dict]:
     for line in parser.lines:
         for side in ("left", "right"):
             segs = line[side]
+            while segs and not segs[-1][0].strip():
+                segs.pop()
+            while segs and not segs[0][0].strip():
+                segs.pop(0)
             if segs:
                 segs[0] = (segs[0][0].lstrip(), segs[0][1])
                 segs[-1] = (segs[-1][0].rstrip(), segs[-1][1])
@@ -197,14 +224,33 @@ def draw_tooltip_image(tooltip_html: str, icon: bytes | None = None) -> bytes:
     body, title = ImageFont.truetype(FONT_FILE, BODY_PX), ImageFont.truetype(FONT_FILE, TITLE_PX)
     body_lh, title_lh = int(BODY_PX * 1.3), int(TITLE_PX * 1.3)
 
+    def seg_w(segs, font):
+        return sum(font.getlength(s) for s, _ in segs)
+
+    # Second column starts after the widest first-column entry; stack the columns if they don't fit.
+    cols = [ln for ln in lines if ln.get("columns")]
+    col_x = max((seg_w(ln["left"], body) for ln in cols), default=0) + COLUMN_GAP
+    if cols and col_x + max(seg_w(ln["right"], body) for ln in cols) > TEXT_W:
+        i = lines.index(cols[0])
+        stacked = [{"left": ln[side], "right": [], "indent": ln["indent"], "gap": False}
+                   for side in ("left", "right") for ln in cols if ln[side]]
+        lines = lines[:i] + stacked + lines[i + len(cols):]
+
     rows = []  # (y, segs, font, x, right-aligned)
     y = 0
-    for segs in wrap(lines[0]["left"], title, TEXT_W):
+    level = lines[0]["right"]  # a quest's "Level 11"
+    title_w = TEXT_W - (seg_w(level, body) + COLUMN_GAP if level else 0)
+    for segs in wrap(lines[0]["left"], title, title_w):
         rows.append((y, segs, title, 0, False))
         y += title_lh
+    if level:
+        rows.append(((title_lh - body_lh) // 2, level, body, 0, True))
     for line in lines[1:]:
         x = INDENT if line["indent"] else 0
-        if line["gap"]:
+        if line.get("columns"):
+            rows += [(y, line["left"], body, x, False), (y, line["right"], body, col_x, False)]
+            y += body_lh
+        elif line["gap"]:
             y += body_lh // 2
         elif line["right"]:
             rows += [(y, line["left"], body, x, False), (y, line["right"], body, 0, True)]
@@ -215,18 +261,18 @@ def draw_tooltip_image(tooltip_html: str, icon: bytes | None = None) -> bytes:
                 y += body_lh
 
     def row_w(row):
-        return row[3] + sum(row[2].getlength(s) for s, _ in row[1])
+        return row[3] + seg_w(row[1], row[2])
 
     text_w = TEXT_W if any(r[4] for r in rows) else min(TEXT_W, int(max(map(row_w, rows))))
     text_w = max(text_w, MIN_TEXT_W)
     box_w, box_h = text_w + 2 * PAD, y + 2 * PAD - (body_lh - BODY_PX) // 2
-    height = max(box_h, ICON_PX)
+    height = max(box_h, ICON_PX if icon else 0)
     if height > MAX_IMAGE_HEIGHT:
         raise ValueError(f"image would be {height}px tall (max {MAX_IMAGE_HEIGHT})")
 
     img = Image.new("RGB", (IMAGE_W, height), CANVAS_BG)
     draw = ImageDraw.Draw(img)
-    ox = ICON_PX + ICON_GAP
+    ox = ICON_PX + ICON_GAP if icon else 0  # no icon (a quest) -> no icon space
     draw.rounded_rectangle([ox, 0, ox + box_w - 1, box_h - 1], radius=8 * SCALE, fill=BOX_BG, outline=BORDER, width=SCALE)
     draw.rounded_rectangle([ox + SCALE, SCALE, ox + box_w - 1 - SCALE, box_h - 1 - SCALE], radius=7 * SCALE, outline=HAIRLINE, width=1)
     if icon:
@@ -266,9 +312,18 @@ def tooltip_to_text(tooltip_html: str, name: str) -> str:
     t = re.sub(r"<[^>]+>", "", t)
     lines = [html.unescape(line).strip(" · ") for line in t.split("\n")]
     lines = [line for line in lines if line]
-    if lines and lines[0].lower() == name.lower():
-        lines = lines[1:]
+    if lines and lines[0].lower().startswith(name.lower()):  # the embed title shows the name already
+        rest = lines[0][len(name):].strip(" · ")  # a quest's "Level 11" shares the name's line
+        lines = ([rest] if rest else []) + lines[1:]
     return "\n".join(lines)[:2000]
+
+
+def kind(item: dict) -> str:
+    return item.get("kind", "item")  # cached before Kinds existed: always an item
+
+
+def page_url(item: dict) -> str:
+    return PAGE_URL.format(kind=kind(item), id=item["id"])
 
 
 class ItemResolver:
@@ -313,18 +368,19 @@ class ItemResolver:
         return self.fallback_icon
 
     async def image(self, item: dict) -> tuple[bytes | None, str]:
-        """The item's Tooltip image as (PNG bytes, "") or (None, why it failed)."""
+        """The Link's Tooltip image as (PNG bytes, "") or (None, why it failed). Quests have no icon."""
         if not item.get("html"):
             return None, "no tooltip HTML"
-        return await tooltip_image(item["html"], await self.icon(item.get("icon")))
+        icon = None if kind(item) == "quest" else await self.icon(item.get("icon"))
+        return await tooltip_image(item["html"], icon)
 
     async def resolve(self, name: str) -> dict | None:
-        """Exact (case-insensitive) item name -> {id, name, quality, icon, text, html}, or None."""
+        """Exact (case-insensitive) Link name -> {kind, id, name, quality, icon, text, html}, or None."""
         key = name.strip().lower()
         hit = self.cache.get(key)
         if hit and hit.get("id"):
             if "html" not in hit:  # cached before Tooltip images: fill in the raw HTML once
-                tip = await self._get_json(TOOLTIP_URL.format(id=hit["id"]))
+                tip = await self._get_json(TOOLTIP_URL.format(kind=kind(hit), id=hit["id"]))
                 if tip is not None:
                     hit["html"] = tip.get("tooltip", "")
                     self._save()
@@ -335,19 +391,17 @@ class ItemResolver:
         data = await self._get_json(SEARCH_URL.format(q=quote(name.strip())))
         if data is None:
             return None  # lookup failed; don't cache so we retry next time
-        match = next(
-            (r for r in data.get("results", [])
-             if r.get("type") == ITEM_TYPE and r.get("name", "").lower() == key),
-            None,
-        )
+        exact = [r for r in data.get("results", []) if r.get("name", "").lower() == key]
+        match, link_kind = next(((r, k) for k, t in KIND_TYPES.items() for r in exact if r.get("type") == t),
+                                (None, None))
         if not match:
             self.cache[key] = {"at": time.time()}
             self._save()
             return None
 
-        item = {"id": match["id"], "name": match["name"],
+        item = {"kind": link_kind, "id": match["id"], "name": match["name"],
                 "quality": match.get("quality", 1), "icon": match.get("icon"), "text": ""}
-        tip = await self._get_json(TOOLTIP_URL.format(id=item["id"]))
+        tip = await self._get_json(TOOLTIP_URL.format(kind=link_kind, id=item["id"]))
         if tip:
             item["quality"] = tip.get("quality", item["quality"])
             item["icon"] = tip.get("icon") or item["icon"]
@@ -361,9 +415,9 @@ class ItemResolver:
         names = list(dict.fromkeys(BRACKET_RE.findall(text)))[:MAX_ITEMS_PER_MESSAGE]
         found = await asyncio.gather(*(self.resolve(n) for n in names))
         seen, items = set(), []
-        for item in found:
-            if item and item["id"] not in seen:
-                seen.add(item["id"])
+        for item in found:  # ids are only unique within a Kind
+            if item and (kind(item), item["id"]) not in seen:
+                seen.add((kind(item), item["id"]))
                 items.append(item)
         return items
 
@@ -380,13 +434,13 @@ def run_bot():
         """Tooltip image embed when image_file is set, else the Text embed."""
         embed = discord.Embed(
             title=item["name"],
-            url=ITEM_URL.format(id=item["id"]),
+            url=page_url(item),
             description=None if image_file else item["text"] or None,
-            color=QUALITY_COLORS.get(item["quality"], 0xFFFFFF),
+            color=QUALITY_COLORS.get(item["quality"], 0xFFFFFF) if kind(item) == "item" else TITLE_GOLD,
         )
         if image_file:
             embed.set_image(url=f"attachment://{image_file}")
-        elif item.get("icon"):
+        elif item.get("icon") and kind(item) != "quest":
             embed.set_thumbnail(url=ICON_URL.format(icon=item["icon"]))
         return embed
 
@@ -419,7 +473,7 @@ def run_bot():
                           flush=True)
                     embeds.append(make_embed(item, None))
                     continue
-                filename = f"tooltip-{item['id']}.png"
+                filename = f"tooltip-{kind(item)}-{item['id']}.png"
                 files.append(discord.File(io.BytesIO(png), filename=filename,
                                           description=item["text"][:ALT_TEXT_LIMIT] or None))
                 embeds.append(make_embed(item, filename))
@@ -457,7 +511,7 @@ async def run_test(text: str):
                 image_line = f"image: {path}"
             else:
                 image_line = f"image failed, Text embed instead: {error}"
-            print(f"== {i['name']}  (quality {i['quality']})\n   {ITEM_URL.format(id=i['id'])}\n   "
+            print(f"== {i['name']}  ({kind(i)}, quality {i['quality']})\n   {page_url(i)}\n   "
                   f"{ICON_URL.format(icon=i['icon'])}\n   {image_line}\n{i['text']}\n")
 
 
